@@ -15,7 +15,7 @@
 
 %global provider_prefix         %{provider}.%{provider_tld}/%{project}/%{repo}
 %global import_path             kubernetes.io/
-%global commit                  fa3d7990104d7c1f16943a67f11b154b71f6a132
+%global commit                  f81a9c5f95912fd97b7c8aa4966301aeae84a253
 %global shortcommit              %(c=%{commit}; echo ${c:0:7})
 
 # Needed otherwise "version_ldflags=$(kube::version_ldflags)" doesn't work
@@ -24,7 +24,7 @@
 
 ##############################################
 Name:           kubernetes
-Version:        1.36.3
+Version:        1.37.3
 Release:        1
 Summary:        Open Source Production-Grade Container Scheduling And Management Platform
 License:        ASL 2.0
@@ -55,8 +55,8 @@ Obsoletes:      cadvisor
 
 # kubernetes is decomposed into master and node subpackages
 # require both of them for updates
-Requires: kubernetes-master = %{version}-%{release}
-Requires: kubernetes-node = %{version}-%{release}
+Requires: kubernetes-master = %{EVRD}
+Requires: kubernetes-node = %{EVRD}
 
 %description
 %{summary}
@@ -65,18 +65,18 @@ Requires: kubernetes-node = %{version}-%{release}
 %package master
 Summary: Kubernetes services for control plane host
 
-BuildRequires: golang >= 1.20.6
+BuildRequires: golang >= 1.26
 BuildRequires: systemd
 BuildRequires: rsync
 BuildRequires: go-md2man
 #BuildRequires: go-bindata
 
 Requires(pre): shadow-utils
-Requires: kubernetes-client = %{version}-%{release}
+Requires: kubernetes-client = %{EVRD}
 
 # if node is installed with node, version and release must be the same
-Conflicts: kubernetes-node < %{version}-%{release}
-Conflicts: kubernetes-node > %{version}-%{release}
+Conflicts: kubernetes-node < %{EVRD}
+Conflicts: kubernetes-node > %{EVRD}
 
 %description master
 Kubernetes services for control plane host
@@ -89,7 +89,7 @@ Requires: (containerd or cri-o)
 Suggests: containerd
 Requires: conntrack-tools
 
-BuildRequires: golang >= 1.20.6
+BuildRequires: golang >= 1.26
 BuildRequires: systemd
 BuildRequires: rsync
 BuildRequires: go-md2man
@@ -97,11 +97,11 @@ BuildRequires: go-md2man
 
 Requires(pre): shadow-utils
 Requires:      socat
-Requires:      kubernetes-client = %{version}-%{release}
+Requires:      kubernetes-client = %{EVRD}
 
 # if master is installed with node, version and release must be the same
-Conflicts: kubernetes-master < %{version}-%{release}
-Conflicts: kubernetes-master > %{version}-%{release}
+Conflicts: kubernetes-master < %{EVRD}
+Conflicts: kubernetes-master > %{EVRD}
 
 %description node
 Kubernetes services for worker node host
@@ -109,7 +109,7 @@ Kubernetes services for worker node host
 ##############################################
 %package  kubeadm
 Summary:  Kubernetes tool for standing up clusters
-Requires: kubernetes-node = %{version}-%{release}
+Requires: kubernetes-node = %{EVRD}
 
 %description kubeadm
 Kubernetes tool for standing up clusters
@@ -118,7 +118,7 @@ Kubernetes tool for standing up clusters
 %package client
 Summary: Kubernetes client tools
 
-BuildRequires: golang >= 1.20.6
+BuildRequires: golang >= 1.26
 #BuildRequires: go-bindata
 BuildRequires: make
 
@@ -128,52 +128,28 @@ Kubernetes client tools like kubectl
 ##############################################
 
 %prep
-%setup -q -n kubernetes-fa3d7990104d7c1f16943a67f11b154b71f6a132
+%setup -q -n kubernetes-%{commit}
 
 %if 0%{?with_debug}
 %patch3 -p1
 %endif
 
-# src/k8s.io/kubernetes/pkg/util/certificates
-# Patch the code to remove eliptic.P224 support
-# For whatever reason:
-# https://groups.google.com/forum/#!topic/Golang-nuts/Oq4rouLEvrU
-for dir in vendor/github.com/google/certificate-transparency/go/x509 pkg/util/certificates; do
-  if [ -d "${dir}" ]; then
-    pushd ${dir}
-    sed -i "/^[^=]*$/ s/oidNamedCurveP224/oidNamedCurveP256/g" *.go
-    sed -i "/^[^=]*$/ s/elliptic\.P224/elliptic.P256/g" *.go
-    popd
-  fi
-done
-
-mkdir -p src/k8s.io/kubernetes
-mv $(ls | grep -v "^src$") src/k8s.io/kubernetes/.
-
-# mv command above skips all dot files. Move .generated_files and all
-#.go* files
-mv .generated_files src/k8s.io/kubernetes/.
-mv .go* src/k8s.io/kubernetes/.
-
 ###############
 
 %build
 
-# With K*S 1.26.3/1.25.8/1.24.12 upstream now builds with an explicit
-# version of go and will try to fetch that version if not present.
-# FORCE_HOTS_GO=y overrides that specification by using the host's
-# version of go. This spec file continues to use built requires to
-# require as a minimum the 'built with' go version from upstream.
+# Upstream downloads its pinned Go unless FORCE_HOST_GO is set.
+# The source archive is a git export, so stay offline on the vendored modules.
 export FORCE_HOST_GO=y
+export GOTOOLCHAIN=local
+export GOFLAGS="${GOFLAGS:--mod=vendor}"
+export GOPROXY=off
+export KUBE_GIT_TREE_STATE=archive
+export KUBE_GIT_COMMIT=%{commit}
+export KUBE_GIT_VERSION=v%{version}
 
-pushd src/k8s.io/kubernetes/
 source hack/lib/init.sh
 kube::golang::setup_env
-
-export KUBE_GIT_TREE_STATE="clean"
-export KUBE_GIT_COMMIT=%{commit}
-export KUBE_GIT_VERSION=v{version}
-export KUBE_EXTRA_GOPATH=$(pwd)/Godeps/_workspace
 
 # Build each binary separately to generate a unique build-id.
 # Otherwise: Duplicate build-ids /builddir/build/BUILDROOT/.../usr/bin/kube-apiserver and /builddir/build/BUILDROOT/.../usr/bin/kubeadm
@@ -193,7 +169,10 @@ make WHAT="cmd/genyaml"
 kube::util::gen-docs .
 
 %install
-pushd src/k8s.io/kubernetes/
+export FORCE_HOST_GO=y
+export GOTOOLCHAIN=local
+export GOFLAGS="${GOFLAGS:--mod=vendor}"
+export GOPROXY=off
 source hack/lib/init.sh
 kube::golang::setup_env
 
@@ -266,14 +245,9 @@ install -d %{buildroot}%{_sharedstatedir}/kubelet
 
 mkdir -p %{buildroot}/run
 install -d -m 0755 %{buildroot}/run/%{name}/
-popd
 
-mv src/k8s.io/kubernetes/CHANGELOG/CHANGELOG-*.md .
-mv src/k8s.io/kubernetes/*.md .
-mv src/k8s.io/kubernetes/LICENSE .
-# CHANGELOG.md is symlink to CHANGELOG/README.md and not actual
-# change log. no need to include generated rpms
-rm CHANGELOG.md
+# CHANGELOG.md is a symlink to CHANGELOG/README.md.
+rm -f CHANGELOG.md
 
 # Don't fall over unbound variables in spec-helper
 # it's a problem here because of _buildshell
@@ -364,31 +338,8 @@ fi
 
 ##############################################
 
-%pre master
-%sysusers_create_package %{name} %{SOURCE116}
-
-%post master
-%systemd_post kube-apiserver kube-scheduler kube-controller-manager
-
-%preun master
-%systemd_preun kube-apiserver kube-scheduler kube-controller-manager
-
-%postun master
-%systemd_postun kube-apiserver kube-scheduler kube-controller-manager
-
-
-%pre node
-%sysusers_create_package %{name} %{SOURCE116}
-
 %post node
-%systemd_post kubelet kube-proxy
-# If accounting is not currently enabled systemd reexec
-if [[ `systemctl show kubelet | grep -q -e CPUAccounting=no -e MemoryAccounting=no; echo $?` -eq 0 ]]; then
+# If accounting is not currently enabled, reexec systemd so the drop-in applies.
+if systemctl show kubelet 2>/dev/null | grep -q -e CPUAccounting=no -e MemoryAccounting=no; then
   systemctl daemon-reexec
 fi
-
-%preun node
-%systemd_preun kubelet kube-proxy
-
-%postun node
-%systemd_postun kubelet kube-proxy
