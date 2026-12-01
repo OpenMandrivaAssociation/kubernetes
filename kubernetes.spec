@@ -173,11 +173,8 @@ export GOPROXY=off
 source hack/lib/init.sh
 kube::golang::setup_env
 
-%ifarch ppc64le
-output_path="_output/local/go/bin"
-%else
-output_path="${KUBE_OUTPUT_BINPATH}/$(kube::golang::host_platform)"
-%endif
+# 1.37 renamed KUBE_OUTPUT_BINPATH to KUBE_OUTPUT_BIN.
+output_path="${KUBE_OUTPUT_BIN}/$(kube::golang::host_platform)"
 
 echo "+++ INSTALLING binaries"
 install -m 755 -d %{buildroot}%{_bindir}
