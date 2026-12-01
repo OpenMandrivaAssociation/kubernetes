@@ -161,12 +161,9 @@ make WHAT="cmd/kubeadm"
 make WHAT="cmd/kube-scheduler"
 make WHAT="cmd/kubectl"
 
-# Gen docs
-make WHAT="cmd/gendocs"
-make WHAT="cmd/genkubedocs"
-make WHAT="cmd/genman"
-make WHAT="cmd/genyaml"
-kube::util::gen-docs .
+# kube::util::gen-docs was removed. This script installs the doc generators
+# and writes docs/man/man1, which the package still ships.
+bash hack/update-generated-docs.sh
 
 %install
 export FORCE_HOST_GO=y
